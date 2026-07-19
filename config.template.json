@@ -1,0 +1,14 @@
+{
+  "tenant_id": "",
+  "client_id": "",
+  "client_secret": "",
+  "sender_mailbox": "service-account@yourdomain.com",
+  "dokka_email": "COMPANY_ID@dokka.me",
+  "watch_folder": "C:\\Accounting\\Sites",
+  "processed_folder": "C:\\Accounting\\Processed",
+  "failed_folder": "C:\\Accounting\\Failed",
+  "allowed_extensions": [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".xml", ".zip"],
+  "file_stable_seconds": 5,
+  "file_stable_interval": 1,
+  "worker_threads": 4
+}
