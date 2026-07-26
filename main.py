@@ -122,15 +122,18 @@ class DokkaApp:
         if self._settings_open:
             return
         self._settings_open = True
+        try:
+            def on_save(new_cfg: dict) -> None:
+                self._start_watcher(new_cfg)
 
-        def on_save(new_cfg: dict) -> None:
-            self._start_watcher(new_cfg)
+            def on_close():
+                self._settings_open = False
 
-        def on_close():
+            win = SettingsWindow(self._root, on_save=on_save)
+            win.show()
+        except Exception as exc:
+            log.error("Failed to open settings window: %s", exc)
             self._settings_open = False
-
-        win = SettingsWindow(self._root, on_save=on_save)
-        win.show()
         # Track when the window closes
         if hasattr(win, "_win") and win._win.winfo_exists():
             win._win.protocol("WM_DELETE_WINDOW", lambda: (on_close(), win._win.destroy()))
@@ -152,7 +155,13 @@ class DokkaApp:
             self._refresh_icon()
 
     def _try_start_watcher_from_disk(self) -> None:
-        cfg = load_config()
+        try:
+            cfg = load_config()
+        except Exception as exc:
+            log.error("Failed to load config.json: %s", exc)
+            if self._root:
+                self._root.after(600, self._do_open_settings)
+            return
         ok, _ = config_is_complete(cfg)
         if ok:
             self._start_watcher(cfg)
