@@ -43,8 +43,6 @@ DEFAULT_CONFIG: dict = {
     "sender_mailbox": "",
     "dokka_email": "",
     "watch_folder": "",
-    "processed_folder": "",
-    "failed_folder": "",
     "allowed_extensions": [".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".xml", ".zip"],
     "file_stable_seconds": 5,
     "file_stable_interval": 1,
@@ -54,8 +52,11 @@ DEFAULT_CONFIG: dict = {
 REQUIRED_FIELDS = [
     "tenant_id", "client_id", "client_secret",
     "sender_mailbox", "dokka_email",
-    "watch_folder", "processed_folder", "failed_folder",
+    "watch_folder",
 ]
+
+# Suffixes appended to filenames to mark their status
+_STATUS_SUFFIXES = (" נשלח לדוקה", " נכשל")
 
 GRAPH_SCOPE = ["https://graph.microsoft.com/.default"]
 GRAPH_SEND_URL = "https://graph.microsoft.com/v1.0/users/{sender}/sendMail"
@@ -212,6 +213,11 @@ def wait_for_stable(path: Path, stable_seconds: int, interval: float) -> bool:
 # File processing
 # ---------------------------------------------------------------------------
 
+def _has_status_suffix(name: str) -> bool:
+    stem = Path(name).stem
+    return any(stem.endswith(s) for s in _STATUS_SUFFIXES)
+
+
 def _get_site_name(file_path: Path, watch_folder: Path) -> str:
     try:
         parts = file_path.relative_to(watch_folder).parts
@@ -220,39 +226,33 @@ def _get_site_name(file_path: Path, watch_folder: Path) -> str:
     return parts[0] if len(parts) > 1 else watch_folder.name
 
 
-def _move_file(src: Path, dest_base: Path, watch_folder: Path) -> None:
-    try:
-        rel = src.relative_to(watch_folder)
-    except ValueError:
-        rel = Path(src.name)
-
-    dest = dest_base / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-
-    if dest.exists():
-        counter = 1
-        while dest.exists():
-            dest = dest.parent / f"{dest.stem}_{counter}{dest.suffix}"
-            counter += 1
-
+def _rename_with_status(file_path: Path, status: str) -> None:
+    dest = file_path.parent / f"{file_path.stem}{status}{file_path.suffix}"
+    counter = 1
+    while dest.exists():
+        dest = file_path.parent / f"{file_path.stem}{status} {counter}{file_path.suffix}"
+        counter += 1
     for attempt in range(3):
         try:
-            shutil.move(str(src), str(dest))
-            log.info("Moved %s -> %s", src.name, dest)
+            shutil.move(str(file_path), str(dest))
+            log.info("Renamed -> %s", dest.name)
             return
         except (PermissionError, OSError) as exc:
             if attempt == 2:
                 raise
-            log.warning("Move attempt %d/3 failed: %s", attempt + 1, exc)
+            log.warning("Rename attempt %d/3 failed: %s", attempt + 1, exc)
             time.sleep(1)
 
 
 def process_file(cfg: dict, sender: GraphMailSender, file_path: Path) -> None:
-    watch_folder = Path(cfg["watch_folder"])
     allowed = {ext.lower() for ext in cfg["allowed_extensions"]}
 
     if file_path.suffix.lower() not in allowed:
         log.debug("Skipped (not in allowed extensions): %s", file_path.name)
+        return
+
+    if _has_status_suffix(file_path.name):
+        log.debug("Skipped (already processed): %s", file_path.name)
         return
 
     log.info("Detected: %s", file_path)
@@ -266,19 +266,20 @@ def process_file(cfg: dict, sender: GraphMailSender, file_path: Path) -> None:
     if not file_path.exists():
         return
 
+    watch_folder = Path(cfg["watch_folder"])
     site_name = _get_site_name(file_path, watch_folder)
     log.info("Sending %s (site: %s) -> %s", file_path.name, site_name, cfg["dokka_email"])
 
     try:
         sender.send(file_path, site_name)
         log.info("Sent OK: %s", file_path.name)
-        _move_file(file_path, Path(cfg["processed_folder"]), watch_folder)
+        _rename_with_status(file_path, " נשלח לדוקה")
     except Exception as exc:
         log.error("Send failed for %s: %s", file_path.name, exc)
         try:
-            _move_file(file_path, Path(cfg["failed_folder"]), watch_folder)
-        except Exception as move_exc:
-            log.error("Move to failed_folder also failed: %s", move_exc)
+            _rename_with_status(file_path, " נכשל")
+        except Exception as rename_exc:
+            log.error("Rename also failed: %s", rename_exc)
 
 
 # ---------------------------------------------------------------------------
@@ -315,17 +316,21 @@ class _FileHandler(FileSystemEventHandler):
 
     def on_created(self, event):
         if not event.is_directory:
-            self._submit(Path(event.src_path))
+            path = Path(event.src_path)
+            if not _has_status_suffix(path.name):
+                self._submit(path)
 
     def on_moved(self, event):
         if event.is_directory:
             return
         dest = Path(event.dest_path)
+        if _has_status_suffix(dest.name):
+            return
         try:
             dest.relative_to(Path(self._cfg["watch_folder"]))
-            self._submit(dest)
         except ValueError:
-            pass
+            return
+        self._submit(dest)
 
     def shutdown(self):
         self._executor.shutdown(wait=False)
@@ -346,8 +351,7 @@ class Watcher:
         """Start watching. Stops any existing watcher first."""
         self.stop()
 
-        for key in ("watch_folder", "processed_folder", "failed_folder"):
-            Path(cfg[key]).mkdir(parents=True, exist_ok=True)
+        Path(cfg["watch_folder"]).mkdir(parents=True, exist_ok=True)
 
         sender = GraphMailSender(cfg)
         # Verify connectivity before starting

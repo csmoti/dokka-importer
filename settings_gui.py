@@ -9,35 +9,47 @@ from typing import Callable
 
 from dokka_importer_graph import load_config, save_config, config_is_complete, DEFAULT_CONFIG
 
+
+def _add_context_menu(entry: tk.Entry | ttk.Entry) -> None:
+    """Add right-click Cut/Copy/Paste context menu to an Entry widget."""
+    menu = tk.Menu(entry, tearoff=0)
+    menu.add_command(label="גזור",  command=lambda: entry.event_generate("<<Cut>>"))
+    menu.add_command(label="העתק", command=lambda: entry.event_generate("<<Copy>>"))
+    menu.add_command(label="הדבק", command=lambda: entry.event_generate("<<Paste>>"))
+
+    def _show(event):
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    entry.bind("<Button-3>", _show)
+
 # Human-readable labels for each config field
 _LABELS = {
-    "tenant_id":        "Tenant ID",
-    "client_id":        "Client ID",
-    "client_secret":    "Client Secret",
-    "sender_mailbox":   "תיבת מייל שולחת",
-    "dokka_email":      "כתובת מייל Dokka",
-    "watch_folder":     "תיקיית מעקב",
-    "processed_folder": "תיקיית קבצים שנשלחו",
-    "failed_folder":    "תיקיית קבצים שנכשלו",
+    "tenant_id":      "Tenant ID",
+    "client_id":      "Client ID",
+    "client_secret":  "Client Secret",
+    "sender_mailbox": "תיבת מייל שולחת",
+    "dokka_email":    "כתובת מייל Dokka",
+    "watch_folder":   "תיקיית מעקב",
 }
 
 _SECTIONS = [
     ("Microsoft Entra ID (App Registration)", ["tenant_id", "client_id", "client_secret"]),
     ("Dokka",                                  ["sender_mailbox", "dokka_email"]),
-    ("תיקיות",                                 ["watch_folder", "processed_folder", "failed_folder"]),
+    ("תיקיות",                                 ["watch_folder"]),
 ]
 
-_FOLDER_FIELDS  = {"watch_folder", "processed_folder", "failed_folder"}
+_FOLDER_FIELDS  = {"watch_folder"}
 _SECRET_FIELDS  = {"client_secret"}
 _TOOLTIP_TEXTS  = {
-    "tenant_id":        "Entra admin center → App registrations → Overview → Directory (tenant) ID",
-    "client_id":        "Entra admin center → App registrations → Overview → Application (client) ID",
-    "client_secret":    "Entra → Certificates & secrets → New client secret → Value",
-    "sender_mailbox":   "תיבת Exchange שממנה יישלחו המיילים (חייבת להיות קיימת)",
-    "dokka_email":      "Dokka → Company Settings → כתובת הייבוא של החברה",
-    "watch_folder":     "התיקייה שאליה העובדים גוררים קבצים (נסרקת רקורסיבית)",
-    "processed_folder": "קבצים שנשלחו בהצלחה יועברו לכאן",
-    "failed_folder":    "קבצים שהשליחה שלהם נכשלה יועברו לכאן",
+    "tenant_id":      "Entra admin center → App registrations → Overview → Directory (tenant) ID",
+    "client_id":      "Entra admin center → App registrations → Overview → Application (client) ID",
+    "client_secret":  "Entra → Certificates & secrets → New client secret → Value",
+    "sender_mailbox": "תיבת Exchange שממנה יישלחו המיילים (חייבת להיות קיימת)",
+    "dokka_email":    "Dokka → Company Settings → כתובת הייבוא של החברה",
+    "watch_folder":   "התיקייה שאליה העובדים גוררים קבצים (נסרקת רקורסיבית) — קבצים שיישלחו יקבלו את הסיומת ״נשלח לדוקה״, וקבצים שנכשלו יקבלו ״נכשל״",
 }
 
 
@@ -126,6 +138,7 @@ class SettingsWindow:
 
                     entry = ttk.Entry(row_frame, textvariable=var, width=42)
                     entry.grid(row=0, column=0, sticky="ew")
+                    _add_context_menu(entry)
 
                     browse_btn = ttk.Button(
                         row_frame, text="📁 עיון",
@@ -142,6 +155,7 @@ class SettingsWindow:
                     entry = ttk.Entry(row_frame, textvariable=var, width=42, show="•")
                     entry.grid(row=0, column=0, sticky="ew")
                     self._secret_entry = entry
+                    _add_context_menu(entry)
 
                     toggle_btn = ttk.Button(
                         row_frame, text="הצג",
@@ -153,6 +167,7 @@ class SettingsWindow:
                 else:
                     entry = ttk.Entry(sec_frame, textvariable=var, width=48)
                     entry.grid(row=row_idx, column=1, sticky="ew", pady=4)
+                    _add_context_menu(entry)
 
                 # Tooltip on the label
                 if field in _TOOLTIP_TEXTS:
