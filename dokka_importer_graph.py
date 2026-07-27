@@ -154,7 +154,7 @@ class GraphMailSender:
                     "contentBytes": b64_content,
                 }],
             },
-            "saveToSentItems": False,
+            "saveToSentItems": True,
         }
 
         token = self.get_token()
